@@ -71,12 +71,34 @@ export async function adminLoginAction(username: string, password: string): Prom
   return { ok: true, data: { admin_id: result.data.admin_id, username: result.data.username } };
 }
 
-export async function verifyAdminSessionAction(): Promise<ActionResult<AdminProfile>> {
+/** When the token stops working, read from its own `exp` claim (not verified here: the API does that). */
+function tokenExpiry(token: string): number | null {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8'));
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+export type AdminSessionInfo = AdminProfile & { expires_at_ms: number | null };
+
+/** `expired`: the session is over (no token, or the API refused it), as opposed to the API being unreachable. */
+export async function verifyAdminSessionAction(): Promise<ActionResult<AdminSessionInfo> & { expired?: boolean }> {
   const token = await storedToken();
-  if (!token) return { ok: false, message: 'Chưa đăng nhập admin.' };
+  if (!token) return { ok: false, message: 'Chưa đăng nhập admin.', expired: true };
+  const expiresAt = tokenExpiry(token);
+  if (expiresAt !== null && expiresAt <= Date.now()) {
+    await clearToken();
+    return { ok: false, message: 'Phiên admin đã hết hạn.', expired: true };
+  }
   const result = await callBackend<AdminProfile>('/auth/me', {}, token);
-  if (!result.ok && /401|403|expired|invalid|access/i.test(result.message)) await clearToken();
-  return result;
+  if (!result.ok) {
+    const expired = /401|403|expired|invalid|access/i.test(result.message);
+    if (expired) await clearToken();
+    return { ...result, expired };
+  }
+  return { ok: true, data: { ...result.data, expires_at_ms: expiresAt } };
 }
 
 export async function logoutAdminAction() {

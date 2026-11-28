@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { logoutAdminAction, verifyAdminSessionAction, type AdminProfile } from '@/lib/admin-actions';
 
@@ -15,27 +15,57 @@ export function useAdminSession() {
 
 // Local UI preview only: `next dev` skips the login gate; production builds still enforce it.
 const DEV_ADMIN: AdminProfile | null = process.env.NODE_ENV === 'development' ? { admin_id: 'local-dev', username: 'local-dev' } : null;
+// Leave a little before the token does, so no request is sent with a dead token.
+const EXPIRY_MARGIN_MS = 5_000;
+// Also catches a session ended elsewhere, such as a revoked account.
+const RECHECK_MS = 2 * 60_000;
 
 export default function AdminAuthGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [admin, setAdmin] = useState<AdminProfile | null>(DEV_ADMIN);
-  const [checking, setChecking] = useState(!DEV_ADMIN);
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
+
+  // A session that ends while the console is open goes back to the login page, which says why.
+  const expire = useCallback(async () => {
+    setAdmin(null);
+    await logoutAdminAction().catch(() => undefined);
+    router.replace('/admin/login/?expired=1');
+  }, [router]);
 
   useEffect(() => {
     if (DEV_ADMIN) return;
     let mounted = true;
     verifyAdminSessionAction().then((result) => {
       if (!mounted) return;
-      if (result.ok) setAdmin(result.data);
-      else router.replace('/admin/login/');
-      setChecking(false);
-    }).catch(() => {
-      if (!mounted) return;
-      router.replace('/admin/login/');
-      setChecking(false);
-    });
+      if (!result.ok) return router.replace('/admin/login/');
+      setAdmin(result.data);
+      setExpiresAt(result.data.expires_at_ms);
+    }).catch(() => { if (mounted) router.replace('/admin/login/'); });
     return () => { mounted = false; };
   }, [router]);
+
+  useEffect(() => {
+    if (DEV_ADMIN || !admin) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    if (expiresAt !== null) timers.push(setTimeout(() => void expire(), Math.max(0, expiresAt - Date.now() - EXPIRY_MARGIN_MS)));
+
+    // Timers stop while a laptop sleeps, so check again when the tab comes back, and now and then.
+    async function recheck() {
+      if (document.visibilityState !== 'visible') return;
+      if (expiresAt !== null && Date.now() >= expiresAt - EXPIRY_MARGIN_MS) return void expire();
+      const result = await verifyAdminSessionAction().catch(() => null);
+      // Only an ended session signs out; an unreachable API is left alone.
+      if (result && !result.ok && result.expired) void expire();
+    }
+    const onVisible = () => void recheck();
+    document.addEventListener('visibilitychange', onVisible);
+    const interval = setInterval(onVisible, RECHECK_MS);
+    return () => {
+      timers.forEach(clearTimeout);
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [admin, expiresAt, expire]);
 
   const value = useMemo<AdminSession | null>(() => {
     if (!admin) return null;
@@ -49,8 +79,7 @@ export default function AdminAuthGate({ children }: { children: React.ReactNode 
     };
   }, [admin, router]);
 
-  if (checking || !value) {
-    return <main className="grid min-h-screen place-items-center bg-[#fff8f3] px-5 text-[#2e1c13]"><div className="rounded-2xl border border-[#f6e0d2] bg-white px-8 py-7 text-center shadow-sm"><span className="mx-auto grid size-10 place-items-center rounded-xl bg-[#fff1e6] text-[#c2410c]">F</span><p className="mt-4 text-sm font-semibold">Đang xác thực phiên quản trị</p><p className="mt-1 text-xs text-[#836e63]">Trang admin chỉ dành cho tài khoản quản trị.</p></div></main>;
-  }
+  // The check takes a moment: show the console's empty background instead of a loading card.
+  if (!value) return <div data-home data-admin aria-busy="true" className="h-dvh bg-background"><span role="status" className="sr-only">Đang kiểm tra phiên quản trị…</span></div>;
   return <AdminSessionContext.Provider value={value}>{children}</AdminSessionContext.Provider>;
 }

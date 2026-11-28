@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowUpRight, Eye, EyeOff } from 'lucide-react';
 import Link from 'next/link';
@@ -17,10 +17,15 @@ export default function AdminLoginPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  // Set by the console when the session ran out while it was open.
+  const [expired, setExpired] = useState(false);
+
+  useEffect(() => { setExpired(new URLSearchParams(window.location.search).has('expired')); }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
+    setExpired(false);
     setBusy(true);
     try {
       const result = await adminLoginAction(username, password);
@@ -53,6 +58,7 @@ export default function AdminLoginPage() {
           <form onSubmit={(event) => { void submit(event); }} className="mt-10 space-y-7">
             <label className="block"><span className="mb-2.5 block text-base">Tên đăng nhập</span><input autoComplete="username" required maxLength={64} value={username} onChange={(event) => setUsername(event.target.value)} className={field} /></label>
             <label className="block"><span className="mb-2.5 block text-base">Mật khẩu</span><span className="relative block"><input autoComplete="current-password" required type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} className={`${field} pr-14`} /><button type="button" aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} onClick={() => setShowPassword((current) => !current)} className="absolute inset-y-0 right-0 grid w-14 place-items-center text-[#6b574c] hover:text-[#2e1c13]">{showPassword ? <EyeOff size={22} strokeWidth={1.6} /> : <Eye size={22} strokeWidth={1.6} />}</button></span></label>
+            {expired && !error && <p role="status" className="rounded-[3px] border border-solid border-[#a8968c] px-3 py-2 text-sm leading-6 text-[#4d392e]">Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.</p>}
             {error && <p role="alert" className="rounded-[3px] border border-solid border-[#e9b9a8] bg-[#fdeee8] px-3 py-2 text-sm leading-6 text-[#a3321a]">{error}</p>}
             <button type="submit" disabled={busy} className="h-14 w-full rounded-[3px] bg-[#d9430a] text-base font-semibold text-white transition-colors hover:bg-[#c2390a] disabled:cursor-wait disabled:opacity-60">{busy ? 'Đang xác thực…' : 'Đăng nhập'}</button>
           </form>
