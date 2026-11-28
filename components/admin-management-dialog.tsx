@@ -1,20 +1,26 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { LoaderCircle, Plus, ShieldCheck, X } from 'lucide-react';
+import { Plus, RotateCw, X } from 'lucide-react';
 import { createAdminAccountAction, listAdminAccountsAction, type AdminRecord } from '@/lib/admin-actions';
 import { useAdminSession } from '@/components/admin-auth';
+import { Skeleton } from '@/components/skeleton';
+import { Badge, button, buttonSolid, control } from '@/components/admin/ui';
 
 function localDate(value: string) {
-  if (!value) return 'Chưa đăng nhập';
+  if (!value) return 'chưa đăng nhập';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
+
+const label = 'mb-2 block text-xs text-foreground/70';
+const note = 'm-0 text-xs leading-5 text-foreground/65';
 
 export default function AdminManagementDialog({ onClose }: { onClose: () => void }) {
   const { admin } = useAdminSession();
   const [admins, setAdmins] = useState<AdminRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -23,18 +29,25 @@ export default function AdminManagementDialog({ onClose }: { onClose: () => void
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setListError('');
     try {
       const result = await listAdminAccountsAction();
       if (!result.ok) throw new Error(result.message);
       setAdmins(result.data);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không tải được danh sách admin.');
+      setListError(reason instanceof Error ? reason.message : 'Không tải được danh sách admin.');
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -65,14 +78,63 @@ export default function AdminManagementDialog({ onClose }: { onClose: () => void
   }
 
   return (
-    <div className="fixed inset-0 z-[70] grid place-items-center bg-[#2e1c13]/55 p-4 backdrop-blur-sm" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="admin-management-title" className="max-h-[92vh] w-full max-w-[900px] overflow-auto rounded-2xl border border-[#f6e0d2] bg-[#fffcfa] shadow-[0_24px_80px_rgba(10,10,8,0.28)]">
-        <header className="flex items-start justify-between border-b border-[#f8e8dd] px-5 py-4 sm:px-7 sm:py-5"><div className="flex items-start gap-3"><span className="grid size-9 place-items-center rounded-xl bg-[#fff1e6] text-[#c2410c]"><ShieldCheck size={17} /></span><div><h2 id="admin-management-title" className="text-[15px] font-semibold text-[#2e1c13]">Quản lý quản trị viên</h2><p className="mt-1 text-[10px] text-[#8a756a]">Đang đăng nhập: <strong className="font-medium text-[#5f4a3f]">{admin.username}</strong></p></div></div><button type="button" aria-label="Đóng" onClick={onClose} className="grid size-8 place-items-center rounded-lg text-[#836e63] hover:bg-[#fff1e6]"><X size={16} /></button></header>
-        <div className="grid gap-5 p-5 sm:p-7 lg:grid-cols-[1.15fr_0.85fr]">
-          <section className="overflow-hidden rounded-xl border border-[#f6e0d2] bg-white"><div className="flex items-center justify-between border-b border-[#f8e8dd] px-4 py-3"><div><h3 className="text-xs font-semibold text-[#3d2418]">Tài khoản admin</h3><p className="mt-1 text-[9px] text-[#8f7a6f]">Thông tin mật khẩu không được hiển thị trong danh sách.</p></div><button type="button" onClick={() => { void refresh(); }} className="text-[9px] text-[#c2410c] hover:underline">Tải lại</button></div>
-            {loading ? <div className="flex items-center justify-center gap-2 p-8 text-xs text-[#836e63]"><LoaderCircle size={14} className="animate-spin" />Đang tải danh sách</div> : admins.length === 0 ? <p className="p-6 text-xs text-[#836e63]">Chưa có tài khoản admin.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-left text-[10px]"><thead className="bg-[#fff8f3] text-[9px] tracking-[0.06em] text-[#8a756a] uppercase"><tr><th className="px-4 py-3">Tên đăng nhập</th><th className="px-4 py-3">Người tạo</th><th className="px-4 py-3">Đăng nhập gần nhất</th><th className="px-4 py-3">Trạng thái</th></tr></thead><tbody className="divide-y divide-[#f8e8dd]">{admins.map((item) => <tr key={item.admin_id} className="text-[#5f4a3f]"><td className="px-4 py-3 font-semibold text-[#2e1c13]">{item.username}{item.username === admin.username && <span className="ml-2 rounded-full bg-[#fff1e6] px-2 py-0.5 text-[8px] font-medium text-[#c2410c]">Bạn</span>}</td><td className="px-4 py-3">{item.created_by || 'Bootstrap'}</td><td className="px-4 py-3">{localDate(item.last_login_at)}</td><td className="px-4 py-3"><span className={`rounded-full px-2 py-1 text-[9px] ${item.is_active ? 'bg-[#edf5ef] text-[#426c4d]' : 'bg-[#f8ece8] text-[#945341]'}`}>{item.is_active ? 'Đang hoạt động' : 'Đã khóa'}</span></td></tr>)}</tbody></table></div>}
+    <div className="fixed inset-0 z-[70] grid place-items-center bg-foreground/45 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="admin-management-title" className="flex max-h-[90dvh] w-full max-w-[720px] flex-col rounded-xs border border-foreground/20 bg-background text-foreground shadow-[0_28px_64px_-20px_rgb(46_28_19/0.45)]">
+        <header className="flex items-start justify-between gap-4 border-b border-foreground/15 px-6 pt-6 pb-5">
+          <div className="min-w-0">
+            <h2 id="admin-management-title" className="m-0 font-editorial text-[22px] leading-tight font-normal tracking-[-0.02em]">Quản lý quản trị viên</h2>
+            <p className="mt-1.5 mb-0 text-xs text-foreground/65">Đang đăng nhập: <strong className="font-medium text-foreground">{admin.username}</strong></p>
+          </div>
+          <button type="button" aria-label="Đóng" onClick={onClose} className="-mt-1 -mr-2 grid size-9 shrink-0 place-items-center rounded-xs text-foreground/65 transition-colors hover:bg-foreground/10 hover:text-foreground"><X size={18} strokeWidth={1.5} /></button>
+        </header>
+
+        <div className="min-h-0 overflow-y-auto px-6 pb-6 supports-[-moz-appearance:none]:[scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-foreground/25 [&::-webkit-scrollbar-thumb:hover]:bg-foreground/40 [&::-webkit-scrollbar-track]:bg-transparent" data-lenis-prevent>
+          <section aria-labelledby="admin-list-title" className="pt-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 id="admin-list-title" className="m-0 text-[15px] font-medium">Tài khoản admin{!loading && !listError && <span className="ml-2 text-xs font-normal text-foreground/60 tabular-nums">{admins.length}</span>}</h3>
+                <p className={`${note} mt-1`}>Thông tin mật khẩu không được hiển thị trong danh sách.</p>
+              </div>
+              <button type="button" className={`${button} h-8 px-3`} onClick={() => { void refresh(); }} disabled={loading}><RotateCw size={13} strokeWidth={1.5} className={loading ? 'animate-spin motion-reduce:animate-none' : ''} />Tải lại</button>
+            </div>
+
+            <ul className="mt-4 mb-0 list-none border-y border-foreground/15 p-0" aria-busy={loading}>
+              {loading && Array.from({ length: 2 }, (_, row) => (
+                <li key={row} aria-hidden="true" className="flex items-center justify-between gap-4 border-b border-foreground/10 py-3.5 last:border-b-0">
+                  <div className="flex-1"><Skeleton className="h-3.5 w-32" /><Skeleton className="mt-2 h-3 w-64 max-w-full" /></div>
+                  <Skeleton className="h-5 w-24" />
+                </li>
+              ))}
+              {loading && <li className="sr-only" role="status">Đang tải danh sách admin…</li>}
+              {!loading && listError && <li role="alert" className="py-4 text-xs text-red-800 dark:text-red-300">{listError}</li>}
+              {!loading && !listError && admins.length === 0 && <li className="py-4 text-xs text-foreground/65">Chưa có tài khoản admin.</li>}
+              {!loading && !listError && admins.map((item) => (
+                <li key={item.admin_id} className="flex items-center justify-between gap-4 border-b border-foreground/10 py-3.5 last:border-b-0">
+                  <div className="min-w-0">
+                    <p className="m-0 flex flex-wrap items-center gap-2 text-[13px] font-medium"><span className="truncate">{item.username}</span>{item.username === admin.username && <Badge tone="warn">Bạn</Badge>}</p>
+                    <p className="mt-1 mb-0 text-xs text-foreground/65 tabular-nums">Tạo bởi {item.created_by || 'Bootstrap'} · Đăng nhập gần nhất {localDate(item.last_login_at)}</p>
+                  </div>
+                  <Badge tone={item.is_active ? 'good' : 'bad'}>{item.is_active ? 'Đang hoạt động' : 'Đã khóa'}</Badge>
+                </li>
+              ))}
+            </ul>
           </section>
-          <section className="rounded-xl border border-[#f6e0d2] bg-white p-4 sm:p-5"><h3 className="text-xs font-semibold text-[#3d2418]">Tạo admin mới</h3><p className="mt-1 text-[10px] leading-5 text-[#8a756a]">Mật khẩu được băm trong backend. Chỉ chia sẻ mật khẩu ban đầu với người nhận qua kênh riêng.</p><form onSubmit={(event) => { void submit(event); }} className="mt-4 space-y-3"><label className="block"><span className="mb-1.5 block text-[10px] font-medium text-[#5f4a3f]">Tên đăng nhập</span><input required minLength={3} maxLength={64} autoComplete="off" value={username} onChange={(event) => setUsername(event.target.value)} className="h-10 w-full rounded-lg border border-[#f3dccd] bg-[#fffcfa] px-3 text-xs outline-none focus:border-[#d9430a]" placeholder="admin.second" /></label><label className="block"><span className="mb-1.5 block text-[10px] font-medium text-[#5f4a3f]">Mật khẩu ban đầu</span><input required type="password" minLength={16} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} className="h-10 w-full rounded-lg border border-[#f3dccd] bg-[#fffcfa] px-3 text-xs outline-none focus:border-[#d9430a]" placeholder="Ít nhất 16 ký tự" /><small className="mt-1 block text-[9px] text-[#927d72]">Khuyến nghị tạo ngẫu nhiên, tối đa 72 byte.</small></label>{error && <p role="alert" className="rounded-lg border border-[#ead5ce] bg-[#fbf0ec] px-3 py-2 text-[10px] leading-4 text-[#9b493a]">{error}</p>}{success && <p role="status" className="rounded-lg border border-[#d8e7dc] bg-[#f3f8f3] px-3 py-2 text-[10px] leading-4 text-[#426c4d]">{success}</p>}<button type="submit" disabled={submitting} className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#d9430a] px-4 text-[10px] font-semibold text-[#ffffff] hover:bg-[#b93808] disabled:opacity-50"><Plus size={13} />{submitting ? 'Đang tạo…' : 'Tạo tài khoản admin'}</button></form></section>
+
+          <section aria-labelledby="admin-create-title" className="mt-8">
+            <h3 id="admin-create-title" className="m-0 text-[15px] font-medium">Tạo admin mới</h3>
+            <p className={`${note} mt-1 max-w-[62ch]`}>Mật khẩu được băm trong backend. Chỉ chia sẻ mật khẩu ban đầu với người nhận qua kênh riêng.</p>
+            <form onSubmit={(event) => { void submit(event); }} className="mt-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block"><span className={label}>Tên đăng nhập</span><input required minLength={3} maxLength={64} autoComplete="off" spellCheck={false} value={username} onChange={(event) => setUsername(event.target.value)} className={`${control} h-10 w-full text-[13px]`} placeholder="admin.second" /></label>
+                <label className="block"><span className={label}>Mật khẩu ban đầu</span><input required type="password" minLength={16} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} className={`${control} h-10 w-full text-[13px]`} placeholder="Ít nhất 16 ký tự" /><small className="mt-1.5 block text-[11px] text-foreground/60">Khuyến nghị tạo ngẫu nhiên, tối đa 72 byte.</small></label>
+              </div>
+              {error && <p role="alert" className="mt-4 mb-0 rounded-xs border border-red-800/30 px-3 py-2 text-xs leading-5 text-red-800 dark:border-red-300/30 dark:text-red-300">{error}</p>}
+              {success && <p role="status" className="mt-4 mb-0 rounded-xs border border-emerald-800/30 px-3 py-2 text-xs leading-5 text-emerald-800 dark:border-emerald-300/30 dark:text-emerald-300">{success}</p>}
+              <div className="mt-5 flex justify-end">
+                <button type="submit" disabled={submitting} className={`${buttonSolid} h-10 px-4`}><Plus size={14} strokeWidth={1.75} />{submitting ? 'Đang tạo…' : 'Tạo tài khoản admin'}</button>
+              </div>
+            </form>
+          </section>
         </div>
       </section>
     </div>
