@@ -51,6 +51,7 @@ const FLOWS: Record<'turn' | 'graph' | 'loop' | 'verifier', Flow> = {
       { id: 'answer', x: 594, y: 60, title: 'Câu trả lời', sub: 'không còn tool call', detail: 'Tin nhắn cuối phải là câu trả lời thuần của AI; nếu không sẽ ném AgentRunError.', file: 'app/graph/nodes/agent.py', end: true },
       { id: 'tools', x: 242, y: 210, title: 'Tool calls', sub: 'tối đa 6 lời gọi', detail: 'Vượt ngân sách (agent_max_tool_calls = 6) thì lời gọi nhận ToolMessage lỗi, model vẫn viết câu trả lời từ dữ liệu đã có.', file: 'app/graph/nodes/agent.py' },
       { id: 'search_news', x: 20, y: 150, title: 'search_news', sub: 'SQL LIKE', detail: 'Tìm tin đã xuất bản theo mã, từ khóa, khoảng ngày, nhà xuất bản; mới nhất trước.', file: 'app/tools/sql/search_news.py' },
+      { id: 'search_news_content', x: 20, y: 60, title: 'search_news_content', sub: 'RAG: rerank + Jev', detail: 'Tìm theo nội dung bài: 80 chunk gần nhất trong pgvector, rerank, rồi Jev lọc ngưỡng 0,1. Trả đoạn văn để trích dẫn.', file: 'app/tools/rag/search_news_content.py' },
       { id: 'get_news_article', x: 20, y: 240, title: 'get_news_article', sub: 'chi tiết một bài', detail: 'Lấy một bài viết cụ thể, ví dụ theo URL người dùng gửi.', file: 'app/tools/sql/get_news_article.py' },
       { id: 'count_news', x: 480, y: 180, title: 'count_news', sub: 'đếm, xếp hạng', detail: 'Đếm số bài theo bộ lọc, có thể nhóm theo mã hoặc nhà xuất bản.', file: 'app/tools/sql/count_news.py' },
       { id: 'resolve_security', x: 480, y: 270, title: 'resolve_security', sub: 'tên → mã', detail: 'Đổi tên doanh nghiệp thành mã chứng khoán trước khi tìm tin.', file: 'app/tools/sql/resolve_security.py' },
@@ -58,7 +59,7 @@ const FLOWS: Record<'turn' | 'graph' | 'loop' | 'verifier', Flow> = {
     ],
     edges: [
       { d: 'M300 118V208', label: 'gọi tool', lx: 266, ly: 166 }, { d: 'M360 210V120', label: 'ToolMessage', lx: 404, ly: 166 }, { d: 'M418 89H592', label: 'đủ dữ liệu', lx: 505, ly: 78 },
-      { d: 'M242 226L198 190', dashed: true }, { d: 'M242 250L198 265', dashed: true }, { d: 'M418 228L478 212', dashed: true }, { d: 'M418 252L478 292', dashed: true }, { d: 'M418 240H460V254H668', dashed: true },
+      { d: 'M242 218L198 106', dashed: true }, { d: 'M242 226L198 190', dashed: true },{ d: 'M242 250L198 265', dashed: true }, { d: 'M418 228L478 212', dashed: true }, { d: 'M418 252L478 292', dashed: true }, { d: 'M418 240H460V254H668', dashed: true },
     ],
   },
   verifier: {

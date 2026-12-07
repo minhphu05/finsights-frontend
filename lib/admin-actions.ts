@@ -217,6 +217,56 @@ export async function listEvalRunsAction(): Promise<ActionResult<EvalApiRun[]>> 
   return result.ok ? { ok: true, data: result.data.runs } : result;
 }
 
+// Agent benchmark: each chosen model answers the questions, an LLM judge reads the answers.
+export type AgentModelOption = { id: string; model: string; configured: boolean };
+export type AgentCase = { id?: string; question: string; reference?: string; expect_tools?: string[]; forbid_tools?: string[]; no_tools?: boolean; must_contain?: string[]; must_not_contain?: string[] };
+export type AgentEvalRequest = { dataset: string; models: string[]; judge: string; cases: AgentCase[] };
+export type AgentCaseResult = {
+  id: string; question: string; passed: boolean; answer: string; tools: string[]; tool_errors: number;
+  verified: boolean | null; failed_checks: string[];
+  verdict: { correct: boolean | null; grounded: boolean; relevant: boolean; reason: string } | null;
+  seconds: number; input_tokens: number; output_tokens: number; error: string | null;
+};
+// Rates are 0..1, null when nothing was measured.
+export type AgentSummary = {
+  cases: number; passed: number; pass_rate: number; correct_rate: number | null; grounded_rate: number | null;
+  relevant_rate: number | null; check_rate: number | null; verifier_rate: number | null; errors: number;
+  tool_errors: number; p50: number; p95: number; input_tokens: number; output_tokens: number; cost_usd: number | null;
+};
+export type AgentRun = {
+  id: string;
+  status: EvalApiRun['status'];
+  created_at: string;
+  finished_at: string | null;
+  dataset: string;
+  models: string[];
+  judge: string;
+  progress: { done: number; total: number };
+  seconds: number | null;
+  spend: EvalSpend | null;
+  // `cases` is empty in the run list.
+  results: { id: string; summary: AgentSummary; cases: AgentCaseResult[] }[];
+  error: string | null;
+};
+
+export async function agentEvalOptionsAction(): Promise<ActionResult<AgentModelOption[]>> {
+  const result = await callAiService<{ models: AgentModelOption[] }>('/admin/evals/agent/options');
+  return result.ok ? { ok: true, data: result.data.models } : result;
+}
+
+export async function startAgentRunAction(request: AgentEvalRequest): Promise<ActionResult<AgentRun>> {
+  return callAiService<AgentRun>('/admin/evals/agent', { method: 'POST', body: JSON.stringify(request) });
+}
+
+export async function getAgentRunAction(id: string): Promise<ActionResult<AgentRun>> {
+  return callAiService<AgentRun>(`/admin/evals/agent/${encodeURIComponent(id)}`);
+}
+
+export async function listAgentRunsAction(): Promise<ActionResult<AgentRun[]>> {
+  const result = await callAiService<{ runs: AgentRun[] }>('/admin/evals/agent');
+  return result.ok ? { ok: true, data: result.data.runs } : result;
+}
+
 export async function providersHealthAction(): Promise<ActionResult<ProvidersHealth>> {
   return callAiService<ProvidersHealth>('/health/providers');
 }
