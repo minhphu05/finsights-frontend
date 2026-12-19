@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, FileJson2, Upload, X } from 'lucide-react';
 import { strToU8, zipSync } from 'fflate';
+import { Skeleton } from '../skeleton';
 import AgentFlows from './agent-flows';
 import AgentResults, { when } from './agent-results';
 import { duration, money } from './retrieval-results';
@@ -58,6 +59,9 @@ export function workbook(sheets: { name: string; rows: Cell[][] }[]) {
 const LISTS = ['expect_tools', 'forbid_tools', 'must_contain', 'must_not_contain'] as const;
 const STATUS: Record<AgentRun['status'], string> = { queued: 'Đang chờ', running: 'Đang chạy', done: 'Xong', failed: 'Thất bại', interrupted: 'Bị gián đoạn' };
 const unfinished = (run: AgentRun) => run.status === 'queued' || run.status === 'running';
+const COLUMNS = ['Thời gian chạy', 'Bộ câu hỏi', 'Model agent', 'Judge', 'Thời lượng', 'Chi phí LLM'];
+// Widths of the placeholders, one per column, close to what the loaded text takes.
+const PLACEHOLDERS = ['w-36', 'w-44', 'w-40', 'w-20', 'w-20', 'w-16'];
 const offline = { ok: false as const, message: 'Không kết nối được máy chủ. Hãy tải lại trang.' };
 const errorText = 'mt-3 mb-0 text-xs text-red-800 dark:text-red-300';
 
@@ -255,6 +259,8 @@ function History() {
     if (result.ok) { setError(''); setOpen(result.data); } else setError(result.message);
   }
 
+  const loading = runs === null && !error;
+
   if (open) {
     return (
       <>
@@ -268,14 +274,19 @@ function History() {
   return (
     <>
       {error && <p role="alert" className={errorText}>{error}</p>}
-      {runs === null && !error && <p role="status" className="mt-5 mb-0 text-xs text-foreground/65">Đang tải lịch sử chạy…</p>}
-      {runs && (
-        <div className={`${panel} mt-5 overflow-x-auto`}>
+      {loading && <p role="status" className="sr-only">Đang tải lịch sử chạy…</p>}
+      {(loading || runs) && (
+        <div className={`${panel} mt-5 overflow-x-auto`} aria-busy={loading}>
           <table className="w-full min-w-[820px] border-collapse text-xs tabular-nums">
-            <thead className="border-b border-foreground/20"><tr>{['Thời gian chạy', 'Bộ câu hỏi', 'Model agent', 'Judge', 'Thời lượng', 'Chi phí LLM'].map((label) => <th key={label} className={th}>{label}</th>)}</tr></thead>
+            <thead className="border-b border-foreground/20"><tr>{COLUMNS.map((label) => <th key={label} className={th}>{label}</th>)}</tr></thead>
             <tbody>
-              {!runs.length && <tr><td colSpan={6} className="px-3 py-8 text-center text-foreground/65">Chưa có lần chạy nào. Mở tab “Chạy mới” để bắt đầu.</td></tr>}
-              {runs.map((run) => (
+              {loading && Array.from({ length: 4 }, (_, row) => (
+                <tr key={row} aria-hidden="true" className="border-b border-foreground/10 last:border-b-0">
+                  {PLACEHOLDERS.map((width, column) => <td key={column} className={td}><Skeleton className={`my-0.5 h-3.5 ${width}`} /></td>)}
+                </tr>
+              ))}
+              {runs?.length === 0 && <tr><td colSpan={COLUMNS.length} className="px-3 py-8 text-center text-foreground/65">Chưa có lần chạy nào. Mở tab “Chạy mới” để bắt đầu.</td></tr>}
+              {runs?.map((run) => (
                 <tr key={run.id} onClick={() => void show(run.id)} className="cursor-pointer border-b border-foreground/10 last:border-b-0 hover:bg-foreground/5">
                   <td className={`${td} whitespace-nowrap`}><button type="button" className="mr-2 text-left text-xs text-foreground">{when(run)}</button><Badge tone={run.status === 'done' ? 'good' : unfinished(run) ? 'neutral' : 'bad'}>{STATUS[run.status]}{unfinished(run) && ` ${run.progress.done}/${run.progress.total}`}</Badge></td>
                   <td className={`${td} font-mono`}>{run.dataset}</td>
