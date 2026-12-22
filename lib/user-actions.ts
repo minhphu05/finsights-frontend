@@ -24,9 +24,13 @@ export async function changeWatchlist(symbol: string, add: boolean) {
     : symbolsRequest(`/users/me/watchlist/${segment(symbol)}`, { method: 'DELETE' });
 }
 
-export async function askAI(message: string, sessionId = '') {
-  return userRequest<{ session_id: string; answer: string; stock_symbols?: string[]; article_slugs?: string[]; charts?: ChartSpec[] | null }>(
-    '/ai/chat', { method: 'POST', body: JSON.stringify({ message: String(message), session_id: String(sessionId) }) },
+export async function listAISessions() {
+  return userRequest<{ session_uid: string; title: string | null }[]>('/ai/sessions');
+}
+
+export async function getAISession(sessionId: string) {
+  return userRequest<{ messages: { turn: number; speaker: string; text: string; charts?: ChartSpec[] }[] }>(
+    `/ai/sessions/${segment(sessionId)}/messages`,
   );
 }
 

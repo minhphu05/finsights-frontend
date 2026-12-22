@@ -4,12 +4,13 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, ArrowUpRight, Ellipsis, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Trash2 } from './icons';
 import { number, signed } from '@/lib/data';
-import { askAI, deleteAISession } from '@/lib/user-actions';
+import { ChatError, streamChat } from '@/lib/chat-stream';
+import { deleteAISession, getAISession, listAISessions } from '@/lib/user-actions';
 import { Brand, useAppData } from './shell';
 import ChatChart, { type ChartSpec } from './chat-chart';
 
 type Refs = { stocks: string[]; articles: string[] };
-type Msg = { id: string; role: 'user' | 'assistant'; text: string; refs?: Refs; charts?: ChartSpec[] };
+type Msg = { id: string; role: 'user' | 'assistant'; text: string; refs?: Refs; charts?: ChartSpec[]; progress?: string };
 type Chat = { id: string; title: string; messages: Msg[] };
 const STORE = 'finsight-chats-v2';
 const suggestions = ['Hôm nay cổ phiếu nào tăng mạnh nhất?', 'Tóm tắt tin mới nhất về ngân hàng', 'Phân tích nhanh FPT', 'Thanh khoản là gì và vì sao quan trọng?'];
@@ -46,6 +47,7 @@ export default function Chatbot() {
   const thread = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const requestRef = useRef(0);
+  const synced = useRef(new Set<string>());
 
   useEffect(() => {
     try {
@@ -71,6 +73,25 @@ export default function Chatbot() {
   useEffect(() => { const element = field.current; if (!element) return; element.style.height = 'auto'; element.style.height = `${Math.min(element.scrollHeight, 180)}px`; }, [draft]);
   const patch = (chatId: string, update: (chat: Chat) => Chat) => setChats((list) => list.map((chat) => (chat.id === chatId ? update(chat) : chat)));
 
+  // The server keeps the history: add conversations this browser does not have yet.
+  useEffect(() => {
+    if (!loaded || !userEmail) return;
+    listAISessions().then((result) => {
+      if (!result.ok) return;
+      setChats((list) => [...list, ...result.data.filter((session) => !list.some((chat) => chat.id === session.session_uid)).map((session) => ({ id: session.session_uid, title: session.title || 'Cuộc trò chuyện', messages: [] }))]);
+    }).catch(() => {});
+  }, [loaded, userEmail]);
+  useEffect(() => {
+    if (!userEmail || !activeId || activeId.startsWith('pending-') || busy || synced.current.has(activeId)) return;
+    synced.current.add(activeId);
+    getAISession(activeId).then((result) => {
+      if (!result.ok) return;
+      const messages: Msg[] = result.data.messages.map((message) => ({ id: `${message.turn}-${message.speaker}`, role: message.speaker === 'user' ? 'user' : 'assistant', text: message.text, charts: message.charts }));
+      // Never replace what is on screen with less than it already shows.
+      patch(activeId, (chat) => (messages.length >= chat.messages.length ? { ...chat, messages } : chat));
+    }).catch(() => {});
+  }, [activeId, userEmail, busy]);
+
   async function send(raw: string) {
     const text = raw.trim();
     if (!text || busy) return;
@@ -83,21 +104,26 @@ export default function Chatbot() {
     const chatTitle = text.length > 48 ? `${text.slice(0, 48)}…` : text;
     if (!active) { setChats((list) => [{ id: initialId, title: chatTitle, messages: [userMessage, { id: pendingId, role: 'assistant', text: '' }] }, ...list]); setActiveId(initialId); }
     else patch(initialId, (chat) => ({ ...chat, messages: [...chat.messages, userMessage, { id: pendingId, role: 'assistant', text: '' }] }));
+    let chatId = initialId;
+    const reply = (update: Partial<Msg>) => patch(chatId, (chat) => ({ ...chat, messages: chat.messages.map((message) => message.id === pendingId ? { ...message, ...update } : message) }));
     try {
       const sessionId = active && !active.id.startsWith('pending-') ? active.id : '';
-      const result = await askAI(text, sessionId);
-      if (!result.ok && result.status === 401) window.dispatchEvent(new Event('finsight-auth-change'));
-      if (requestNumber !== requestRef.current) return;
-      if (!result.ok) throw new Error(result.message);
-      const response = result.data;
-      const resolvedId = response.session_id || initialId;
-      setChats((list) => list.map((chat) => chat.id === initialId ? { ...chat, id: resolvedId, messages: chat.messages.map((message) => message.id === pendingId ? { ...message, text: response.answer, charts: response.charts || [], refs: { stocks: response.stock_symbols || [], articles: response.article_slugs || [] } } : message) } : chat));
-      setActiveId(resolvedId);
+      const response = await streamChat(text, sessionId, {
+        onSession: (resolvedId) => {
+          const previousId = chatId;
+          chatId = resolvedId;
+          synced.current.add(resolvedId);
+          setChats((list) => list.map((chat) => (chat.id === previousId ? { ...chat, id: resolvedId } : chat)));
+          setActiveId((current) => (current === previousId ? resolvedId : current));
+        },
+        onProgress: (progress) => reply({ progress }),
+      });
+      reply({ text: response.answer, charts: response.charts || [], progress: undefined });
     } catch (reason) {
-      if (requestNumber !== requestRef.current) return;
-      const message = reason instanceof Error ? reason.message : 'Trợ lý tạm thời không phản hồi.';
-      patch(initialId, (chat) => ({ ...chat, messages: chat.messages.map((item) => item.id === pendingId ? { ...item, text: `Mình chưa thể trả lời lúc này. ${message}` } : item) }));
-      setError(message);
+      if (reason instanceof ChatError && reason.status === 401) window.dispatchEvent(new Event('finsight-auth-change'));
+      const message = reason instanceof ChatError ? reason.message : 'Trợ lý tạm thời không phản hồi.';
+      reply({ text: `Mình chưa thể trả lời lúc này. ${message}`, progress: undefined });
+      if (requestNumber === requestRef.current) setError(message);
     } finally { if (requestNumber === requestRef.current) setBusy(false); }
   }
 
@@ -186,7 +212,7 @@ export default function Chatbot() {
           </div>
         )}
         <section className="flex min-h-0 min-w-0 flex-col" aria-label="Trò chuyện với trợ lý Finsight"><div ref={thread} className="min-h-0 flex-1 overflow-y-auto" data-lenis-prevent><div className="mx-auto w-[88%] max-w-[780px] py-10 max-[560px]:w-[90%]">
-          {!active ? <div className="pt-6 md:pt-12"><p className="text-[11px] tracking-[0.3em] text-foreground/70">TRỢ LÝ FINSIGHT</p><h1 className="mt-4 font-editorial text-[clamp(34px,3.4vw,54px)] leading-[1.15] font-normal tracking-[-0.035em]">Hỏi gì về thị trường hôm nay?</h1><p className="mt-5 max-w-[52ch] font-editorial text-[16px] leading-[1.7] text-foreground/80">Trợ lý kết nối dữ liệu thị trường, tin doanh nghiệp và báo cáo tài chính của Finsight.</p><div className="mt-10 grid gap-3 sm:grid-cols-2">{suggestions.map((item) => <button key={item} className="group flex items-start justify-between gap-4 border border-solid border-foreground/25 p-4 text-left text-[13px] leading-6 transition-colors hover:border-foreground/60 hover:bg-foreground/5" onClick={() => send(item)}>{item}<ArrowUpRight size={16} strokeWidth={1.4} className="mt-1 shrink-0 text-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" /></button>)}</div></div> : <ol className="flex flex-col gap-8" aria-live="polite">{active.messages.map((message) => <li key={message.id} className={message.role === 'user' ? 'flex justify-end' : 'flex gap-4'}>{message.role === 'user' ? <p className="max-w-[85%] rounded-xs bg-foreground px-4 py-3 text-[13px] leading-6 text-background">{message.text}</p> : <><div className="min-w-0 flex-1"><p className="text-[13px] leading-7 whitespace-pre-line text-foreground/90">{message.text || <span className="text-foreground/50">Đang tìm câu trả lời từ dữ liệu Finsight…</span>}</p>{message.charts && message.charts.length > 0 && <div className="mt-4 flex flex-col gap-3">{message.charts.map((spec, index) => <ChatChart key={index} spec={spec} />)}</div>}{message.refs && (message.refs.stocks.length > 0 || message.refs.articles.length > 0) && <div className="mt-4 flex flex-col gap-3">{message.refs.stocks.length > 0 && <div className="flex flex-wrap gap-2">{message.refs.stocks.map((symbol) => <StockChip key={symbol} symbol={symbol} />)}</div>}{message.refs.articles.map((slug) => <ArticleRef key={slug} slug={slug} />)}</div>}</div></>}</li>)}</ol>}
+          {!active ? <div className="pt-6 md:pt-12"><p className="text-[11px] tracking-[0.3em] text-foreground/70">TRỢ LÝ FINSIGHT</p><h1 className="mt-4 font-editorial text-[clamp(34px,3.4vw,54px)] leading-[1.15] font-normal tracking-[-0.035em]">Hỏi gì về thị trường hôm nay?</h1><p className="mt-5 max-w-[52ch] font-editorial text-[16px] leading-[1.7] text-foreground/80">Trợ lý kết nối dữ liệu thị trường, tin doanh nghiệp và báo cáo tài chính của Finsight.</p><div className="mt-10 grid gap-3 sm:grid-cols-2">{suggestions.map((item) => <button key={item} className="group flex items-start justify-between gap-4 border border-solid border-foreground/25 p-4 text-left text-[13px] leading-6 transition-colors hover:border-foreground/60 hover:bg-foreground/5" onClick={() => send(item)}>{item}<ArrowUpRight size={16} strokeWidth={1.4} className="mt-1 shrink-0 text-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" /></button>)}</div></div> : <ol className="flex flex-col gap-8" aria-live="polite">{active.messages.map((message) => <li key={message.id} className={message.role === 'user' ? 'flex justify-end' : 'flex gap-4'}>{message.role === 'user' ? <p className="max-w-[85%] rounded-xs bg-foreground px-4 py-3 text-[13px] leading-6 text-background">{message.text}</p> : <><div className="min-w-0 flex-1"><p className="text-[13px] leading-7 whitespace-pre-line text-foreground/90">{message.text || <span className="text-foreground/50">{message.progress || 'Đang tìm câu trả lời từ dữ liệu Finsight…'}</span>}</p>{message.charts && message.charts.length > 0 && <div className="mt-4 flex flex-col gap-3">{message.charts.map((spec, index) => <ChatChart key={index} spec={spec} />)}</div>}{message.refs && (message.refs.stocks.length > 0 || message.refs.articles.length > 0) && <div className="mt-4 flex flex-col gap-3">{message.refs.stocks.length > 0 && <div className="flex flex-wrap gap-2">{message.refs.stocks.map((symbol) => <StockChip key={symbol} symbol={symbol} />)}</div>}{message.refs.articles.map((slug) => <ArticleRef key={slug} slug={slug} />)}</div>}</div></>}</li>)}</ol>}
         </div></div><form className="shrink-0 border-t border-solid border-foreground/20 bg-background" onSubmit={(event) => { event.preventDefault(); send(draft); }}><div className="mx-auto w-[88%] max-w-[780px] py-5 max-[560px]:w-[90%]">{!userEmail && <p className="mb-3 flex flex-wrap items-center gap-2 text-[11px] text-foreground/60">Đăng nhập để lưu lịch sử và hỏi trợ lý AI. <Link className="underline underline-offset-4" href="/dang-nhap/">Đăng nhập Google</Link></p>}{error && !busy && <p role="alert" className="mb-3 text-[11px] text-red-700">{error}</p>}{loginRequired && <p role="alert" className="mb-3 text-[11px] text-red-700">Bạn cần đăng nhập để gửi câu hỏi.</p>}<div className="flex items-end gap-3 border border-solid border-foreground/35 p-3 transition-colors focus-within:border-foreground"><textarea ref={field} rows={1} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(draft); } }} placeholder="Hỏi về cổ phiếu, tin tức, báo cáo…" aria-label="Nhập câu hỏi" className="max-h-[180px] min-h-8 flex-1 resize-none border-0 bg-transparent px-1 py-1.5 font-sans text-[13px] leading-6 text-foreground outline-none placeholder:text-foreground/50" /><button type="submit" disabled={!draft.trim() || busy} className="grid size-9 shrink-0 place-items-center bg-foreground text-background transition-opacity hover:opacity-85 disabled:opacity-30" aria-label="Gửi câu hỏi"><ArrowUp size={18} strokeWidth={1.6} /></button></div><p className="mt-3 text-[10px] text-foreground/50">Enter để gửi · Shift + Enter xuống dòng · {userEmail || 'Cần đăng nhập Google'}</p></div></form></section>
       </div>
     </div>

@@ -64,6 +64,30 @@ export async function gatewayRequest<T>(path: string, init: RequestInit = {}, to
   return { ok: false, status: response.status, message };
 }
 
+/** A user request whose response is relayed as it arrives, so it has no 12 s deadline. */
+export async function userStream(path: string, body: unknown, signal: AbortSignal): Promise<Response> {
+  const session = await readSession();
+  if (!session) return Response.json({ message: 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.' }, { status: 401 });
+  const unavailable = () => Response.json({ message: API_UNAVAILABLE_MESSAGE }, { status: 503 });
+  if (!GATEWAY_URL) {
+    console.error('Missing env API_BASE_URL');
+    return unavailable();
+  }
+  try {
+    const response = await fetch(`${GATEWAY_URL}/api/v1${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+      signal,
+    });
+    if (response.status === 401) await endSession();
+    return response;
+  } catch {
+    return unavailable();
+  }
+}
+
 /** Public data, shared between visitors for a minute. */
 export function publicRequest<T>(path: string) {
   return gatewayRequest<T>(path, { next: { revalidate: 60 } });
