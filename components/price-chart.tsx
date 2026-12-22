@@ -82,6 +82,8 @@ export default function PriceChart({ index, stock, range, editorial = false }: {
         animation: motion.matches ? false : { duration: 600, easing: 'easeOutQuart' },
         transitions: { active: { animation: { duration: motion.matches ? 0 : 160 } } },
         interaction: { mode: 'index', intersect: false, axis: 'x' },
+        // ChatChart registers Tooltip globally; this chart draws its own.
+        plugins: { tooltip: { enabled: false } },
         layout: { padding: { left: 8, right: 8, top: 28, bottom: 31 } },
         scales: { x: { type: 'linear', display: false, min: 0, max: 1 }, y: { type: 'linear', display: false } },
         onHover: (_event, elements) => setHover(elements[0]?.index ?? null),
