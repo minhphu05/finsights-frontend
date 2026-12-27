@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { number, signed } from '@/lib/data';
 import { useAppData } from './shell';
@@ -49,6 +49,8 @@ export default function HomeMarket() {
   const pages = Math.max(1, Math.ceil(filtered.length / 6));
   const safePage = Math.min(page, pages);
   const visible = filtered.slice((safePage - 1) * 6, safePage * 6);
+  // First, last and the neighbours of the current page; the gaps render as an ellipsis.
+  const pageNumbers = [...new Set([1, safePage - 1, safePage, safePage + 1, pages])].filter(number => number >= 1 && number <= pages).sort((a, b) => a - b);
   const saved = stocks.filter(stock => watch.includes(stock.symbol));
   const reset = () => { setQuery(''); setFilter('all'); setSector('Tất cả ngành'); setExchange('Tất cả sàn'); setPage(1); };
   const chooseStock = (symbol: string) => {
@@ -117,7 +119,7 @@ export default function HomeMarket() {
           </StockTableHighlight>
         </div>
         {!visible.length && <div className="py-12 text-center"><h4 className="font-editorial text-2xl font-normal">Chưa tìm thấy cổ phiếu phù hợp</h4><p className="mt-3 text-sm text-foreground/65">Thử mã khác hoặc mở rộng bộ lọc.</p><button className={`${control} mt-5`} onClick={reset}>Xóa bộ lọc</button></div>}
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 text-[11px] text-foreground/65"><span>{filtered.length ? `${(safePage - 1) * 6 + 1}–${Math.min(safePage * 6, filtered.length)} trên ${filtered.length} cổ phiếu` : '0 cổ phiếu'} · Dữ liệu thị trường đã thu thập</span><div className="flex flex-wrap gap-2"><button className={control} disabled={safePage === 1} onClick={() => setPage(safePage - 1)} aria-label="Trang trước">Trước</button>{Array.from({ length: pages }, (_, position) => <button key={position} className={safePage === position + 1 ? activeControl : control} aria-current={safePage === position + 1 ? 'page' : undefined} onClick={() => setPage(position + 1)}>{position + 1}</button>)}<button className={control} disabled={safePage === pages} onClick={() => setPage(safePage + 1)} aria-label="Trang sau">Sau</button></div></div>
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 text-[11px] text-foreground/65"><span>{filtered.length ? `${(safePage - 1) * 6 + 1}–${Math.min(safePage * 6, filtered.length)} trên ${filtered.length} cổ phiếu` : '0 cổ phiếu'} · Dữ liệu thị trường đã thu thập</span><div className="flex flex-wrap gap-2"><button className={control} disabled={safePage === 1} onClick={() => setPage(safePage - 1)} aria-label="Trang trước">Trước</button>{pageNumbers.map((item, position) => <Fragment key={item}>{position > 0 && item - pageNumbers[position - 1] > 1 && <span className="self-center px-1" aria-hidden="true">…</span>}<button className={safePage === item ? activeControl : control} aria-current={safePage === item ? 'page' : undefined} onClick={() => setPage(item)}>{item}</button></Fragment>)}<button className={control} disabled={safePage === pages} onClick={() => setPage(safePage + 1)} aria-label="Trang sau">Sau</button></div></div>
       </section>
     </div>
   );

@@ -135,9 +135,11 @@ export async function listAllStocks() {
   const pages = await Promise.all(Array.from({ length: Math.max(0, pageCount - 1) }, (_, page) => listStocks(100, (page + 1) * 100)));
   return [...first.stocks, ...pages.flatMap((page) => page.stocks)];
 }
+const MAIN_INDICES = ['VN-INDEX', 'VN30-INDEX', 'HNX-INDEX', 'HNX30-INDEX', 'UPCOM-INDEX'];
+const indexRank = (index: MarketIndex) => (MAIN_INDICES.indexOf(index.name) + 1) || MAIN_INDICES.length + 1;
 export async function listIndices() {
   const data = await request<{ indices?: Record<string, unknown>[] }>('/indices');
-  return (data.indices || []).map(mapIndex);
+  return (data.indices || []).map(mapIndex).sort((a, b) => indexRank(a) - indexRank(b));
 }
 export async function listNews(options: { limit?: number; offset?: number; cursor?: string; symbol?: string; category?: string; query?: string; relevance?: string } = {}) {
   const params = new URLSearchParams();
