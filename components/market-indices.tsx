@@ -59,7 +59,7 @@ export default function MarketIndices({ index, active, onSelect }: {
   }, []);
 
   return (
-    <div ref={container} className="relative isolate mt-10 grid grid-cols-2 border-y border-solid border-foreground/20 md:grid-cols-5" aria-label="Các chỉ số thị trường">
+    <div ref={container} className="relative isolate mt-10 grid auto-cols-[46%] grid-flow-col overflow-x-auto border-y border-solid border-foreground/20 [scrollbar-width:thin] md:auto-cols-[19%]" aria-label="Các chỉ số thị trường">
       <span ref={indicator} aria-hidden="true" className="pointer-events-none absolute top-0 left-0 z-0 rounded-xs bg-ink [transform-origin:center] will-change-transform" />
       {indices.map((item, position) => {
         const selected = index === position && active;
@@ -71,7 +71,7 @@ export default function MarketIndices({ index, active, onSelect }: {
           </button>
         );
       })}
-      {!indices.length && (loading ? <IndexCellsSkeleton /> : <p className="col-span-full px-5 py-6 text-sm text-foreground/65">{dataError || 'Chưa có dữ liệu chỉ số.'}</p>)}
+      {!indices.length && (loading ? <IndexCellsSkeleton /> : <p className="col-span-2 px-5 py-6 text-sm text-foreground/65">{dataError || 'Chưa có dữ liệu chỉ số.'}</p>)}
     </div>
   );
 }
